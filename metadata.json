@@ -1,0 +1,6 @@
+{
+  "name": "Hisban Lirboyo",
+  "description": "Pusat administrasi digital, monitoring santri, pengurus, penasehat, dan alumni Himpunan Santri Banyumas (HISBAN) Pondok Pesantren Lirboyo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

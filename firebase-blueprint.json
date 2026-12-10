@@ -1,0 +1,274 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registry of administrator UIDs authorized for full HISBAN Lirboyo access control.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Administrator email address." },
+        "grantedBy": { "type": "string", "description": "UID of admin who granted privileges." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "User account profile, role, and granular module permissions managed by Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "email": { "type": "string", "description": "User email address (PII)." },
+        "displayName": { "type": "string", "description": "Display name of user." },
+        "role": { "type": "string", "enum": ["ADMIN", "PENGURUS", "BENDAHARA", "SEKRETARIS", "VIEWER", "PENDING"], "description": "Assigned role." },
+        "active": { "type": "boolean", "description": "Whether account access is enabled." },
+        "canManageMembers": { "type": "boolean", "description": "Permission to manage Data Induk and Mutasi." },
+        "canManageFinance": { "type": "boolean", "description": "Permission to manage Keuangan and offline payments." },
+        "canManageLetters": { "type": "boolean", "description": "Permission to manage Surat Menyurat and templates." },
+        "canManageAttendance": { "type": "boolean", "description": "Permission to manage Absensi NFC/Barcode and chip writing." },
+        "canManageEvents": { "type": "boolean", "description": "Permission to manage Agenda Kegiatan and Notifikasi." },
+        "wilayahTugas": { "type": "string", "description": "Assigned Banyumas residency area." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "canManageMembers", "canManageFinance", "canManageLetters", "canManageAttendance", "canManageEvents", "wilayahTugas", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Master record for Santri, Pengurus, Penasehat, and Alumni (Muqim) of HISBAN Lirboyo from Karesidenan Banyumas.",
+      "type": "object",
+      "properties": {
+        "nis": { "type": "string", "description": "HISBAN / Pondok student identification number." },
+        "fullName": { "type": "string", "description": "Full name of the member." },
+        "status": { "type": "string", "enum": ["SANTRI", "PENGURUS", "PENASEHAT", "ALUMNI"], "description": "Current membership status." },
+        "kabupaten": { "type": "string", "enum": ["Banjarnegara", "Purbalingga", "Banyumas", "Cilacap"], "description": "Origin regency in Karesidenan Banyumas." },
+        "kecamatan": { "type": "string", "description": "Sub-district / village address." },
+        "asrama": { "type": "string", "description": "Dormitory / complex in Pondok Pesantren Lirboyo." },
+        "kamar": { "type": "string", "description": "Room identifier." },
+        "tahunMasuk": { "type": "integer", "description": "Year of entry to Pesantren Lirboyo." },
+        "phone": { "type": "string", "description": "Contact phone number." },
+        "barcodeCode": { "type": "string", "description": "Unique barcode/QR identifier." },
+        "nfcUid": { "type": "string", "description": "Bound physical NFC chip UID." },
+        "jabatan": { "type": "string", "description": "Organizational role or alumni note." },
+        "notes": { "type": "string", "description": "Additional remarks." },
+        "createdBy": { "type": "string", "description": "UID of creator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["nis", "fullName", "status", "kabupaten", "kecamatan", "asrama", "kamar", "tahunMasuk", "phone", "barcodeCode", "nfcUid", "jabatan", "notes", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MutationLog": {
+      "title": "MutationLog",
+      "description": "Audit log of member status transitions (e.g., Santri to Penasehat, Penasehat to Alumni/Muqim).",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "description": "Target member document ID." },
+        "memberName": { "type": "string", "description": "Member name at time of mutation." },
+        "kabupaten": { "type": "string", "enum": ["Banjarnegara", "Purbalingga", "Banyumas", "Cilacap"] },
+        "fromStatus": { "type": "string", "enum": ["SANTRI", "PENGURUS", "PENASEHAT", "ALUMNI"] },
+        "toStatus": { "type": "string", "enum": ["SANTRI", "PENGURUS", "PENASEHAT", "ALUMNI"] },
+        "reason": { "type": "string", "description": "Reason or decree note for mutation." },
+        "effectiveDate": { "type": "string", "description": "Effective mutation date text." },
+        "createdBy": { "type": "string", "description": "UID of operator." },
+        "createdByName": { "type": "string", "description": "Display name of operator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["memberId", "memberName", "kabupaten", "fromStatus", "toStatus", "reason", "effectiveDate", "createdBy", "createdByName", "createdAt"]
+    },
+    "AgendaEvent": {
+      "title": "AgendaEvent",
+      "description": "HISBAN (all santri) or HIMASAL (alumni) scheduled activity or meeting.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["MUSYAWARAH", "PENGAJIAN", "ROAN", "PULANG_BERSAMA", "RAPAT", "LAINNYA"] },
+        "scope": { "type": "string", "enum": ["HISBAN", "HIMASAL"], "description": "HISBAN for all santri agendas, HIMASAL for alumni agendas." },
+        "targetCabang": { "type": "string", "enum": ["SEMUA", "Banyumas", "Banjarnegara", "Purbalingga", "Cilacap"], "description": "Target HIMASAL branch or all branches." },
+        "location": { "type": "string" },
+        "dateText": { "type": "string" },
+        "timeText": { "type": "string" },
+        "status": { "type": "string", "enum": ["TERJADWAL", "BERLANGSUNG", "SELESAI"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "scope", "targetCabang", "location", "dateText", "timeText", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Attendance check-in recorded via NFC, Barcode/QR, or manual lookup.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "eventTitle": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberNis": { "type": "string" },
+        "kabupaten": { "type": "string", "enum": ["Banjarnegara", "Purbalingga", "Banyumas", "Cilacap"] },
+        "method": { "type": "string", "enum": ["NFC", "BARCODE", "MANUAL"] },
+        "status": { "type": "string", "enum": ["HADIR", "IZIN", "SAKIT", "ALFA"] },
+        "scannedBy": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventTitle", "memberId", "memberName", "memberNis", "kabupaten", "method", "status", "scannedBy", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FinanceBill": {
+      "title": "FinanceBill",
+      "description": "Member financial obligation (tanggungan/iuran) supporting instant offline cash settlement.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberNis": { "type": "string" },
+        "kabupaten": { "type": "string", "enum": ["Banjarnegara", "Purbalingga", "Banyumas", "Cilacap"] },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["SYAHRIYAH", "PULANG_BERSAMA", "KEGIATAN", "SERAGAM", "LAINNYA"] },
+        "amount": { "type": "integer" },
+        "dueDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["BELUM_LUNAS", "LUNAS"] },
+        "paidMethod": { "type": "string" },
+        "receiptNo": { "type": "string" },
+        "paidByName": { "type": "string" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberName", "memberNis", "kabupaten", "title", "category", "amount", "dueDate", "status", "paidMethod", "receiptNo", "paidByName", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FinanceTransaction": {
+      "title": "FinanceTransaction",
+      "description": "Real-time cashbook transaction (pemasukan/pengeluaran) integrated with bill settlements.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["PEMASUKAN", "PENGELUARAN"] },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["OFFLINE_TUNAI", "TRANSFER", "KAS"] },
+        "referenceBillId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "kabupaten": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "category", "amount", "paymentMethod", "referenceBillId", "memberName", "kabupaten", "notes", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "LetterTemplate": {
+      "title": "LetterTemplate",
+      "description": "Uploaded letterhead (kop surat), stamp (stempel), and default signer configuration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "orgTitle": { "type": "string" },
+        "orgSubtitle": { "type": "string" },
+        "orgAddress": { "type": "string" },
+        "kopImageBase64": { "type": "string" },
+        "stempelImageBase64": { "type": "string" },
+        "defaultSigner1Role": { "type": "string" },
+        "defaultSigner1Name": { "type": "string" },
+        "defaultSigner2Role": { "type": "string" },
+        "defaultSigner2Name": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "orgTitle", "orgSubtitle", "orgAddress", "kopImageBase64", "stempelImageBase64", "defaultSigner1Role", "defaultSigner1Name", "defaultSigner2Role", "defaultSigner2Name", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LetterArchive": {
+      "title": "LetterArchive",
+      "description": "Archived official letter with code A/B/C, systematic numbering, template link, and dual in-app signatures.",
+      "type": "object",
+      "properties": {
+        "letterCode": { "type": "string", "enum": ["A", "B", "C"] },
+        "sequenceNumber": { "type": "integer" },
+        "letterNumber": { "type": "string" },
+        "subject": { "type": "string" },
+        "recipient": { "type": "string" },
+        "attachment": { "type": "string" },
+        "body": { "type": "string" },
+        "dateText": { "type": "string" },
+        "templateId": { "type": "string" },
+        "signer1Name": { "type": "string" },
+        "signer1Role": { "type": "string" },
+        "signer1Signature": { "type": "string" },
+        "signer2Name": { "type": "string" },
+        "signer2Role": { "type": "string" },
+        "signer2Signature": { "type": "string" },
+        "useStamp": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["DRAFT", "TERBIT", "ARSIP"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["letterCode", "sequenceNumber", "letterNumber", "subject", "recipient", "attachment", "body", "dateText", "templateId", "signer1Name", "signer1Role", "signer1Signature", "signer2Name", "signer2Role", "signer2Signature", "useStamp", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Important organizational notification and broadcast announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "priority": { "type": "string", "enum": ["PENTING", "INFO", "KEUANGAN"] },
+        "targetKabupaten": { "type": "string", "enum": ["SEMUA", "Banjarnegara", "Purbalingga", "Banyumas", "Cilacap"] },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "priority", "targetKabupaten", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator UIDs for zero-trust RBAC."
+    },
+    "/user_accounts/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts with admin-controlled roles and module permissions."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Centralized Data Induk for Santri, Pengurus, Penasehat, and Alumni (Muqim)."
+    },
+    "/mutations/{mutationId}": {
+      "schema": { "$ref": "#/entities/MutationLog" },
+      "description": "Immutable audit log of member status mutations."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/AgendaEvent" },
+      "description": "Agenda kegiatan HISBAN Lirboyo."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "NFC, Barcode/QR, and manual attendance logs."
+    },
+    "/finance_bills/{billId}": {
+      "schema": { "$ref": "#/entities/FinanceBill" },
+      "description": "Member dues and offline payment settlement records."
+    },
+    "/finance_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/FinanceTransaction" },
+      "description": "Real-time financial ledger of income and expenses."
+    },
+    "/letter_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/LetterTemplate" },
+      "description": "Uploaded letterhead (kop surat) and stamp (stempel) templates."
+    },
+    "/letters/{letterId}": {
+      "schema": { "$ref": "#/entities/LetterArchive" },
+      "description": "Systematic letter archive (Kode A/B/C) with dual in-app signatures."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Important organizational notifications."
+    }
+  }
+}

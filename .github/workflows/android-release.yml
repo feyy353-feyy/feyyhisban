@@ -1,0 +1,243 @@
+name: Android Release (Signed APK & AAB)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag versi release (contoh: v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+      publish_github_release:
+        description: 'Publikasikan ke GitHub Releases secara otomatis'
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: 'Tandai sebagai pre-release'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Test, Sign & Publish Release APK + AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          CLEAN_VER="${TAG#v}"
+          VERSION_CODE=$((100 + RUN_NUM))
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK & accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Restore google-services.json from secret (if not committed)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::warning::app/google-services.json tidak ditemukan. Fitur Firebase & Google Sign-In membutuhkan file ini."
+          fi
+
+      - name: Prepare signing keystores (Debug for tests + Release for APK/AAB)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # 1) Prepare debug.keystore for unit test task
+          if [ -f "debug.keystore.base64" ]; then
+            base64 --decode debug.keystore.base64 > "${GITHUB_WORKSPACE}/debug.keystore"
+          elif [ ! -f "${GITHUB_WORKSPACE}/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "${GITHUB_WORKSPACE}/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          # 2) Prepare release upload keystore (custom secrets OR pre-registered Firebase cert fallback)
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            echo "mode=custom" >> "$GITHUB_OUTPUT"
+            echo "STORE_PASSWORD=${STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+            SHA1=$(keytool -list -v -keystore "${GITHUB_WORKSPACE}/my-upload-key.jks" -storepass "$STORE_PASSWORD" -alias upload | grep -m1 "SHA1:" | awk '{print $2}')
+            echo "sha1=${SHA1}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::KEYSTORE_BASE64 belum diset. Menggunakan sertifikat bawaan proyek (yang SHA-1-nya sudah terdaftar di Firebase Google Sign-In) agar APK langsung siap install & login."
+            cp "${GITHUB_WORKSPACE}/debug.keystore" "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            keytool -changealias \
+              -keystore "${GITHUB_WORKSPACE}/my-upload-key.jks" \
+              -storepass android \
+              -alias androiddebugkey \
+              -destalias upload
+            echo "mode=preregistered" >> "$GITHUB_OUTPUT"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            SHA1=$(keytool -list -v -keystore "${GITHUB_WORKSPACE}/my-upload-key.jks" -storepass android -alias upload | grep -m1 "SHA1:" | awk '{print $2}')
+            echo "sha1=${SHA1}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Unit Tests before Release
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build Signed Release APK & AAB
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease \
+            -PappVersionName="${APP_VERSION_NAME}" \
+            -PappVersionCode="${APP_VERSION_CODE}" \
+            --stacktrace
+
+      - name: Verify APK signature & package release binaries
+        id: pkg
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p release-dist
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          AAB_FILE=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+
+          if [ -z "$APK_FILE" ] || [ -z "$AAB_FILE" ]; then
+            echo "::error::Signed APK or AAB output not found."
+            exit 1
+          fi
+
+          # Verify APK is properly signed with Android apksigner
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          APKSIGNER=$(find "${SDK_DIR}/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs "$APK_FILE"
+          fi
+
+          OUT_APK="release-dist/hisban-lirboyo-${RELEASE_VERSION}-release.apk"
+          OUT_AAB="release-dist/hisban-lirboyo-${RELEASE_VERSION}-release.aab"
+          cp "$APK_FILE" "$OUT_APK"
+          cp "$AAB_FILE" "$OUT_AAB"
+
+          APK_SIZE=$(du -h "$OUT_APK" | awk '{print $1}')
+          AAB_SIZE=$(du -h "$OUT_AAB" | awk '{print $1}')
+          echo "apk_size=${APK_SIZE}" >> "$GITHUB_OUTPUT"
+          echo "aab_size=${AAB_SIZE}" >> "$GITHUB_OUTPUT"
+
+          cd release-dist
+          sha256sum *.apk *.aab > checksums-sha256.txt
+          cat checksums-sha256.txt
+
+      - name: Generate Release Notes
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          SIGNING_SHA1: ${{ steps.signing.outputs.sha1 }}
+          APK_SIZE: ${{ steps.pkg.outputs.apk_size }}
+          AAB_SIZE: ${{ steps.pkg.outputs.aab_size }}
+        run: |
+          if [ "$SIGNING_MODE" = "custom" ]; then
+            SIGN_DESC="Custom Production Upload Keystore (pastikan SHA-1 di bawah sudah terdaftar di Firebase Console agar Google Sign-In aktif)"
+          else
+            SIGN_DESC="Sertifikat Bawaan Terdaftar Firebase (siap langsung install & login Google)"
+          fi
+
+          cat <<EOF > release-notes.md
+          ## HISBAN Lirboyo ${RELEASE_TAG}
+
+          Aplikasi Android resmi **HISBAN & HIMASAL Lirboyo** (Karesidenan Banyumas: Banyumas, Banjarnegara, Purbalingga, Cilacap).
+
+          ### File Siap Pakai
+          - **\`hisban-lirboyo-${RELEASE_VERSION}-release.apk\`** (${APK_SIZE}) — Langsung unduh & install di HP Android.
+          - **\`hisban-lirboyo-${RELEASE_VERSION}-release.aab\`** (${AAB_SIZE}) — Android App Bundle untuk publikasi ke Google Play Console.
+          - **\`checksums-sha256.txt\`** — Verifikasi integritas file.
+
+          ### Informasi Build & Tanda Tangan
+          - **Version Name:** \`${RELEASE_VERSION}\` (Version Code: \`${VERSION_CODE}\`)
+          - **Application ID:** \`com.aistudio.hisbanlirboyo.bmsqzx\`
+          - **Mode Signing:** ${SIGN_DESC}
+          - **SHA-1 Certificate:** \`${SIGNING_SHA1}\`
+
+          ### Cara Install APK
+          1. Unduh file \`hisban-lirboyo-${RELEASE_VERSION}-release.apk\` dari bagian **Assets** di bawah.
+          2. Buka file APK di perangkat Android (aktifkan *Install dari sumber tidak dikenal* jika diminta).
+          3. Login menggunakan akun Google yang terdaftar.
+          EOF
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hisban-lirboyo-release-${{ steps.meta.outputs.version }}
+          path: release-dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.publish_github_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: HISBAN Lirboyo ${{ steps.meta.outputs.tag }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease == true }}
+          files: |
+            release-dist/*.apk
+            release-dist/*.aab
+            release-dist/checksums-sha256.txt
+
+      - name: Clean up sensitive keystore files
+        if: always()
+        run: rm -f "${GITHUB_WORKSPACE}/my-upload-key.jks" "${GITHUB_WORKSPACE}/debug.keystore"

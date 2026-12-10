@@ -1,0 +1,577 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'feyy353@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function userAccountDoc() {
+      return get(/databases/$(database)/documents/user_accounts/$(request.auth.uid));
+    }
+
+    function hasActiveStaffAccount() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/user_accounts/$(request.auth.uid)) &&
+             userAccountDoc().data.active == true &&
+             userAccountDoc().data.role in ['ADMIN', 'PENGURUS', 'BENDAHARA', 'SEKRETARIS', 'VIEWER'];
+    }
+
+    function canManageMembers() {
+      return isAdmin() || (hasActiveStaffAccount() && userAccountDoc().data.canManageMembers == true);
+    }
+
+    function canManageFinance() {
+      return isAdmin() || (hasActiveStaffAccount() && userAccountDoc().data.canManageFinance == true);
+    }
+
+    function canManageLetters() {
+      return isAdmin() || (hasActiveStaffAccount() && userAccountDoc().data.canManageLetters == true);
+    }
+
+    function canManageAttendance() {
+      return isAdmin() || (hasActiveStaffAccount() && userAccountDoc().data.canManageAttendance == true);
+    }
+
+    function canManageEvents() {
+      return isAdmin() || (hasActiveStaffAccount() && userAccountDoc().data.canManageEvents == true);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidKabupaten(val) {
+      return val is string && val in ['Banjarnegara', 'Purbalingga', 'Banyumas', 'Cilacap'];
+    }
+
+    function isValidMemberStatus(val) {
+      return val is string && val in ['SANTRI', 'PENGURUS', 'PENASEHAT', 'ALUMNI'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+             data.keys().hasOnly(['email', 'grantedBy', 'createdAt']) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.grantedBy is string && isValidId(data.grantedBy) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+               'uid', 'email', 'displayName', 'role', 'active',
+               'canManageMembers', 'canManageFinance', 'canManageLetters',
+               'canManageAttendance', 'canManageEvents', 'wilayahTugas',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'email', 'displayName', 'role', 'active',
+               'canManageMembers', 'canManageFinance', 'canManageLetters',
+               'canManageAttendance', 'canManageEvents', 'wilayahTugas',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.uid is string && isValidId(data.uid) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.role is string && data.role in ['ADMIN', 'PENGURUS', 'BENDAHARA', 'SEKRETARIS', 'VIEWER', 'PENDING'] &&
+             data.active is bool &&
+             data.canManageMembers is bool &&
+             data.canManageFinance is bool &&
+             data.canManageLetters is bool &&
+             data.canManageAttendance is bool &&
+             data.canManageEvents is bool &&
+             data.wilayahTugas is string && data.wilayahTugas.size() <= 60 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+               'nis', 'fullName', 'status', 'kabupaten', 'kecamatan', 'asrama',
+               'kamar', 'tahunMasuk', 'phone', 'barcodeCode', 'nfcUid',
+               'jabatan', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'nis', 'fullName', 'status', 'kabupaten', 'kecamatan', 'asrama',
+               'kamar', 'tahunMasuk', 'phone', 'barcodeCode', 'nfcUid',
+               'jabatan', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.nis is string && data.nis.size() >= 1 && data.nis.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             isValidMemberStatus(data.status) &&
+             isValidKabupaten(data.kabupaten) &&
+             data.kecamatan is string && data.kecamatan.size() <= 80 &&
+             data.asrama is string && data.asrama.size() <= 80 &&
+             data.kamar is string && data.kamar.size() <= 40 &&
+             data.tahunMasuk is int && data.tahunMasuk >= 1950 && data.tahunMasuk <= 2100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.barcodeCode is string && data.barcodeCode.size() >= 1 && data.barcodeCode.size() <= 64 &&
+             data.nfcUid is string && data.nfcUid.size() <= 64 &&
+             data.jabatan is string && data.jabatan.size() <= 80 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMutation(data) {
+      return data.keys().hasAll([
+               'memberId', 'memberName', 'kabupaten', 'fromStatus', 'toStatus',
+               'reason', 'effectiveDate', 'createdBy', 'createdByName', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'memberId', 'memberName', 'kabupaten', 'fromStatus', 'toStatus',
+               'reason', 'effectiveDate', 'createdBy', 'createdByName', 'createdAt'
+             ]) &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120 &&
+             isValidKabupaten(data.kabupaten) &&
+             isValidMemberStatus(data.fromStatus) &&
+             isValidMemberStatus(data.toStatus) &&
+             data.fromStatus != data.toStatus &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300 &&
+             data.effectiveDate is string && data.effectiveDate.size() >= 4 && data.effectiveDate.size() <= 30 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll([
+               'title', 'description', 'category', 'location',
+               'dateText', 'timeText', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'title', 'description', 'category', 'scope', 'targetCabang', 'location',
+               'dateText', 'timeText', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.category is string && data.category in ['MUSYAWARAH', 'PENGAJIAN', 'ROAN', 'PULANG_BERSAMA', 'RAPAT', 'LAINNYA'] &&
+             (!('scope' in data) || (data.scope is string && data.scope in ['HISBAN', 'HIMASAL'])) &&
+             (!('targetCabang' in data) || (data.targetCabang is string && data.targetCabang in ['SEMUA', 'Banjarnegara', 'Purbalingga', 'Banyumas', 'Cilacap'])) &&
+             data.location is string && data.location.size() >= 1 && data.location.size() <= 120 &&
+             data.dateText is string && data.dateText.size() >= 4 && data.dateText.size() <= 40 &&
+             data.timeText is string && data.timeText.size() >= 3 && data.timeText.size() <= 30 &&
+             data.status is string && data.status in ['TERJADWAL', 'BERLANGSUNG', 'SELESAI'] &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+               'eventId', 'eventTitle', 'memberId', 'memberName', 'memberNis',
+               'kabupaten', 'method', 'status', 'scannedBy', 'createdBy',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'eventId', 'eventTitle', 'memberId', 'memberName', 'memberNis',
+               'kabupaten', 'method', 'status', 'scannedBy', 'createdBy',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.eventId is string && isValidId(data.eventId) &&
+             data.eventTitle is string && data.eventTitle.size() >= 2 && data.eventTitle.size() <= 140 &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120 &&
+             data.memberNis is string && data.memberNis.size() >= 1 && data.memberNis.size() <= 40 &&
+             isValidKabupaten(data.kabupaten) &&
+             data.method is string && data.method in ['NFC', 'BARCODE', 'MANUAL'] &&
+             data.status is string && data.status in ['HADIR', 'IZIN', 'SAKIT', 'ALFA'] &&
+             data.scannedBy is string && isValidId(data.scannedBy) &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFinanceBill(data) {
+      return data.keys().hasAll([
+               'memberId', 'memberName', 'memberNis', 'kabupaten',
+               'title', 'category', 'amount', 'dueDate', 'status',
+               'paidMethod', 'receiptNo', 'paidByName', 'createdBy',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'memberId', 'memberName', 'memberNis', 'kabupaten',
+               'title', 'category', 'amount', 'dueDate', 'status',
+               'paidMethod', 'receiptNo', 'paidByName', 'paidAt',
+               'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120 &&
+             data.memberNis is string && data.memberNis.size() >= 1 && data.memberNis.size() <= 40 &&
+             isValidKabupaten(data.kabupaten) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.category is string && data.category in ['SYAHRIYAH', 'PULANG_BERSAMA', 'KEGIATAN', 'SERAGAM', 'LAINNYA'] &&
+             data.amount is int && data.amount >= 100 && data.amount <= 100000000 &&
+             data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 30 &&
+             data.status is string && data.status in ['BELUM_LUNAS', 'LUNAS'] &&
+             data.paidMethod is string && data.paidMethod.size() <= 40 &&
+             data.receiptNo is string && data.receiptNo.size() <= 60 &&
+             data.paidByName is string && data.paidByName.size() <= 100 &&
+             (!('paidAt' in data) || data.paidAt == null || isValidTimestamp(data.paidAt)) &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFinanceTransaction(data) {
+      return data.keys().hasAll([
+               'type', 'title', 'category', 'amount', 'paymentMethod',
+               'referenceBillId', 'memberName', 'kabupaten', 'notes',
+               'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'type', 'title', 'category', 'amount', 'paymentMethod',
+               'referenceBillId', 'memberName', 'kabupaten', 'notes',
+               'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.type is string && data.type in ['PEMASUKAN', 'PENGELUARAN'] &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.amount is int && data.amount >= 100 && data.amount <= 1000000000 &&
+             data.paymentMethod is string && data.paymentMethod in ['OFFLINE_TUNAI', 'TRANSFER', 'KAS'] &&
+             data.referenceBillId is string && data.referenceBillId.size() <= 128 &&
+             data.memberName is string && data.memberName.size() <= 120 &&
+             data.kabupaten is string && data.kabupaten.size() <= 40 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLetterTemplate(data) {
+      return data.keys().hasAll([
+               'name', 'orgTitle', 'orgSubtitle', 'orgAddress',
+               'kopImageBase64', 'stempelImageBase64',
+               'defaultSigner1Role', 'defaultSigner1Name',
+               'defaultSigner2Role', 'defaultSigner2Name',
+               'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'name', 'orgTitle', 'orgSubtitle', 'orgAddress',
+               'kopImageBase64', 'stempelImageBase64',
+               'defaultSigner1Role', 'defaultSigner1Name',
+               'defaultSigner2Role', 'defaultSigner2Name',
+               'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.orgTitle is string && data.orgTitle.size() >= 2 && data.orgTitle.size() <= 140 &&
+             data.orgSubtitle is string && data.orgSubtitle.size() <= 160 &&
+             data.orgAddress is string && data.orgAddress.size() <= 200 &&
+             data.kopImageBase64 is string && data.kopImageBase64.size() <= 220000 &&
+             data.stempelImageBase64 is string && data.stempelImageBase64.size() <= 160000 &&
+             data.defaultSigner1Role is string && data.defaultSigner1Role.size() >= 1 && data.defaultSigner1Role.size() <= 80 &&
+             data.defaultSigner1Name is string && data.defaultSigner1Name.size() >= 1 && data.defaultSigner1Name.size() <= 100 &&
+             data.defaultSigner2Role is string && data.defaultSigner2Role.size() >= 1 && data.defaultSigner2Role.size() <= 80 &&
+             data.defaultSigner2Name is string && data.defaultSigner2Name.size() >= 1 && data.defaultSigner2Name.size() <= 100 &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLetter(data) {
+      return data.keys().hasAll([
+               'letterCode', 'sequenceNumber', 'letterNumber', 'subject',
+               'recipient', 'attachment', 'body', 'dateText', 'templateId',
+               'signer1Name', 'signer1Role', 'signer1Signature',
+               'signer2Name', 'signer2Role', 'signer2Signature',
+               'useStamp', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'letterCode', 'sequenceNumber', 'letterNumber', 'subject',
+               'recipient', 'attachment', 'body', 'dateText', 'templateId',
+               'signer1Name', 'signer1Role', 'signer1Signature',
+               'signer2Name', 'signer2Role', 'signer2Signature',
+               'useStamp', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.letterCode is string && data.letterCode in ['A', 'B', 'C'] &&
+             data.sequenceNumber is int && data.sequenceNumber >= 1 && data.sequenceNumber <= 99999 &&
+             data.letterNumber is string && data.letterNumber.size() >= 4 && data.letterNumber.size() <= 80 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160 &&
+             data.recipient is string && data.recipient.size() >= 2 && data.recipient.size() <= 140 &&
+             data.attachment is string && data.attachment.size() <= 80 &&
+             data.body is string && data.body.size() >= 5 && data.body.size() <= 6000 &&
+             data.dateText is string && data.dateText.size() >= 4 && data.dateText.size() <= 40 &&
+             data.templateId is string && data.templateId.size() <= 128 &&
+             data.signer1Name is string && data.signer1Name.size() >= 1 && data.signer1Name.size() <= 100 &&
+             data.signer1Role is string && data.signer1Role.size() >= 1 && data.signer1Role.size() <= 80 &&
+             data.signer1Signature is string && data.signer1Signature.size() <= 40000 &&
+             data.signer2Name is string && data.signer2Name.size() >= 1 && data.signer2Name.size() <= 100 &&
+             data.signer2Role is string && data.signer2Role.size() >= 1 && data.signer2Role.size() <= 80 &&
+             data.signer2Signature is string && data.signer2Signature.size() <= 40000 &&
+             data.useStamp is bool &&
+             data.status is string && data.status in ['DRAFT', 'TERBIT', 'ARSIP'] &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+               'title', 'message', 'priority', 'targetKabupaten',
+               'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'title', 'message', 'priority', 'targetKabupaten',
+               'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 1000 &&
+             data.priority is string && data.priority in ['PENTING', 'INFO', 'KEUANGAN'] &&
+             data.targetKabupaten is string && data.targetKabupaten in ['SEMUA', 'Banjarnegara', 'Purbalingga', 'Banyumas', 'Cilacap'] &&
+             data.createdBy is string && isValidId(data.createdBy) &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isValidAdminRecord(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    match /user_accounts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == userId && (
+                         isAdmin() || (
+                           isOwner(userId) &&
+                           incoming().role == 'PENDING' &&
+                           incoming().active == true &&
+                           incoming().canManageMembers == false &&
+                           incoming().canManageFinance == false &&
+                           incoming().canManageLetters == false &&
+                           incoming().canManageAttendance == false &&
+                           incoming().canManageEvents == false
+                         )
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'role', 'active',
+                           'canManageMembers', 'canManageFinance', 'canManageLetters',
+                           'canManageAttendance', 'canManageEvents', 'wilayahTugas', 'updatedAt'
+                         ])) ||
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'wilayahTugas', 'updatedAt'
+                         ]))
+                       );
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    match /members/{memberId} {
+      allow get: if isSignedIn() && isValidId(memberId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(memberId) && isValidMember(incoming()) && incoming().createdBy == request.auth.uid && canManageMembers();
+      allow update: if isSignedIn() &&
+                       isValidId(memberId) &&
+                       isValidMember(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt && (
+                         (canManageMembers() && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'nis', 'fullName', 'status', 'kabupaten', 'kecamatan', 'asrama',
+                           'kamar', 'tahunMasuk', 'phone', 'barcodeCode', 'nfcUid',
+                           'jabatan', 'notes', 'updatedAt'
+                         ])) ||
+                         (canManageAttendance() && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'nfcUid', 'barcodeCode', 'updatedAt'
+                         ]))
+                       );
+      allow delete: if isSignedIn() && isValidId(memberId) && canManageMembers();
+    }
+
+    match /mutations/{mutationId} {
+      allow get: if isSignedIn() && isValidId(mutationId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(mutationId) &&
+                       isValidMutation(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       canManageMembers() &&
+                       exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(mutationId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(eventId) && isValidEvent(incoming()) && incoming().createdBy == request.auth.uid && canManageEvents();
+      allow update: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isValidEvent(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageEvents() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'category', 'scope', 'targetCabang', 'location', 'dateText', 'timeText', 'status', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(eventId) && canManageEvents();
+    }
+
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn() && isValidId(attendanceId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(attendanceId) &&
+                       isValidAttendance(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().scannedBy == request.auth.uid &&
+                       canManageAttendance();
+      allow update: if isSignedIn() &&
+                       isValidId(attendanceId) &&
+                       isValidAttendance(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageAttendance() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'method', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(attendanceId) && canManageAttendance();
+    }
+
+    match /finance_bills/{billId} {
+      allow get: if isSignedIn() && isValidId(billId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(billId) && isValidFinanceBill(incoming()) && incoming().createdBy == request.auth.uid && canManageFinance();
+      allow update: if isSignedIn() &&
+                       isValidId(billId) &&
+                       isValidFinanceBill(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'category', 'amount', 'dueDate', 'status', 'paidMethod', 'receiptNo', 'paidByName', 'paidAt', 'updatedAt'
+                         ])) ||
+                         (canManageFinance() && existing().status == 'BELUM_LUNAS' && incoming().status == 'LUNAS' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'paidMethod', 'receiptNo', 'paidByName', 'paidAt', 'updatedAt'
+                           ])) ||
+                         (canManageFinance() && existing().status == 'BELUM_LUNAS' && incoming().status == 'BELUM_LUNAS' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'category', 'amount', 'dueDate', 'updatedAt'
+                           ]))
+                       );
+      allow delete: if isSignedIn() && isValidId(billId) && (isAdmin() || (canManageFinance() && existing().status == 'BELUM_LUNAS'));
+    }
+
+    match /finance_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(txId) && isValidFinanceTransaction(incoming()) && incoming().createdBy == request.auth.uid && canManageFinance();
+      allow update: if isSignedIn() &&
+                       isValidId(txId) &&
+                       isValidFinanceTransaction(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageFinance() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'type', 'title', 'category', 'amount', 'paymentMethod', 'notes', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(txId) && canManageFinance();
+    }
+
+    match /letter_templates/{templateId} {
+      allow get: if isSignedIn() && isValidId(templateId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(templateId) && isValidLetterTemplate(incoming()) && incoming().createdBy == request.auth.uid && canManageLetters();
+      allow update: if isSignedIn() &&
+                       isValidId(templateId) &&
+                       isValidLetterTemplate(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageLetters() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'orgTitle', 'orgSubtitle', 'orgAddress',
+                         'kopImageBase64', 'stempelImageBase64',
+                         'defaultSigner1Role', 'defaultSigner1Name',
+                         'defaultSigner2Role', 'defaultSigner2Name', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(templateId) && canManageLetters();
+    }
+
+    match /letters/{letterId} {
+      allow get: if isSignedIn() && isValidId(letterId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(letterId) && isValidLetter(incoming()) && incoming().createdBy == request.auth.uid && canManageLetters();
+      allow update: if isSignedIn() &&
+                       isValidId(letterId) &&
+                       isValidLetter(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageLetters() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'letterCode', 'sequenceNumber', 'letterNumber', 'subject',
+                         'recipient', 'attachment', 'body', 'dateText', 'templateId',
+                         'signer1Name', 'signer1Role', 'signer1Signature',
+                         'signer2Name', 'signer2Role', 'signer2Signature',
+                         'useStamp', 'status', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(letterId) && canManageLetters();
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (isAdmin() || hasActiveStaffAccount() || existing().createdBy == request.auth.uid);
+      allow list: if isAdmin() || hasActiveStaffAccount() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming()) && incoming().createdBy == request.auth.uid && canManageEvents();
+      allow update: if isSignedIn() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       canManageEvents() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'message', 'priority', 'targetKabupaten', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(announcementId) && canManageEvents();
+    }
+  }
+}

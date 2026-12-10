@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Hisban Lirboyo</string>
+    <string name="org_full_name">Himpunan Santri Banyumas</string>
+    <string name="org_subtitle">Pondok Pesantren Lirboyo • Kediri</string>
+    <string name="sign_in_with_google">Masuk dengan Google</string>
+    <string name="nav_dashboard">HISBAN</string>
+    <string name="nav_members">HIMASAL</string>
+    <string name="nav_attendance">Absensi</string>
+    <string name="nav_finance">Keuangan</string>
+    <string name="nav_letters">Surat</string>
+    <string name="nav_admin">Akses</string>
+</resources>
