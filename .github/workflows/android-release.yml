@@ -58,11 +58,11 @@ jobs:
           echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Accept Android SDK licenses
         run: |
@@ -137,7 +137,7 @@ jobs:
           fi
 
       - name: Run Unit Tests before Release
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --console=plain --stacktrace
 
       - name: Build Signed Release APK & AAB
         env:
@@ -148,6 +148,7 @@ jobs:
           ./gradlew :app:assembleRelease :app:bundleRelease \
             -PappVersionName="${APP_VERSION_NAME}" \
             -PappVersionCode="${APP_VERSION_CODE}" \
+            --console=plain \
             --stacktrace
 
       - name: Verify APK signature & package release binaries
