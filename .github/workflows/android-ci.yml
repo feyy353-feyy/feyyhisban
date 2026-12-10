@@ -69,12 +69,17 @@ jobs:
           if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           fi
+          if [ -f "app/google-services.json" ]; then
+            echo "google-services.json ditemukan."
+          else
+            echo "::notice::app/google-services.json tidak ditemukan di repo/secret (CI tetap berjalan; tambahkan GOOGLE_SERVICES_JSON_BASE64 untuk build Firebase penuh)."
+          fi
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --console=plain --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --console=plain
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --console=plain --stacktrace
+        run: ./gradlew :app:assembleDebug --console=plain
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

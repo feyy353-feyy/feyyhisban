@@ -137,7 +137,7 @@ jobs:
           fi
 
       - name: Run Unit Tests before Release
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --console=plain --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --console=plain
 
       - name: Build Signed Release APK & AAB
         env:
@@ -148,8 +148,7 @@ jobs:
           ./gradlew :app:assembleRelease :app:bundleRelease \
             -PappVersionName="${APP_VERSION_NAME}" \
             -PappVersionCode="${APP_VERSION_CODE}" \
-            --console=plain \
-            --stacktrace
+            --console=plain
 
       - name: Verify APK signature & package release binaries
         id: pkg
