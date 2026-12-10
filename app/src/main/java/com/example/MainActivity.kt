@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -79,7 +80,9 @@ import com.example.ui.theme.HisbanLirboyoTheme
 import com.example.ui.viewmodel.HisbanViewModel
 import com.example.util.NotificationHelper
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -103,9 +106,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        NotificationHelper.ensureChannel(this)
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        handleNfcIntent(intent)
+        runCatching { NotificationHelper.ensureChannel(this) }
+        nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(this) }.getOrNull()
+        runCatching { handleNfcIntent(intent) }
 
         setContent {
             HisbanLirboyoTheme {
@@ -117,17 +120,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val adapter = nfcAdapter ?: return
-        if (adapter.isEnabled) {
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            try {
+        runCatching {
+            if (adapter.isEnabled) {
+                val pendingIntent = PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
                 adapter.enableForegroundDispatch(this, pendingIntent, null, null)
-            } catch (_: Exception) {
-                // Ignore if activity state races
             }
         }
     }
@@ -166,17 +167,40 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun isFirebaseReady(context: Context): Boolean {
+    return try {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+    } catch (_: Exception) {
+        false
+    }
+}
+
 @Composable
 fun AppContent(nfcTagFlow: SharedFlow<Tag>) {
+    val context = LocalContext.current
+    val firebaseReady = remember(context) { isFirebaseReady(context) }
     var showSplash by remember { mutableStateOf(true) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember {
+        mutableStateOf<FirebaseUser?>(
+            if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose { }
+        } else {
+            val auth = runCatching { Firebase.auth }.getOrNull()
+            if (auth == null) {
+                onDispose { }
+            } else {
+                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    currentUser = firebaseAuth.currentUser
+                }
+                auth.addAuthStateListener(listener)
+                onDispose { auth.removeAuthStateListener(listener) }
+            }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     if (showSplash) {
@@ -187,7 +211,14 @@ fun AppContent(nfcTagFlow: SharedFlow<Tag>) {
     val user = currentUser
     if (user == null) {
         HisbanLoginScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            firebaseReady = firebaseReady,
+            onAuthSuccess = {
+                currentUser = if (firebaseReady) {
+                    runCatching { Firebase.auth.currentUser }.getOrNull()
+                } else {
+                    null
+                }
+            }
         )
     } else {
         val uid = user.uid
